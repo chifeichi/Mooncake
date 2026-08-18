@@ -107,7 +107,8 @@ class AscendDirectTransport : public Transport {
    private:
     int InitAdxlEngine();
 
-    int checkAndConnect(const std::string &target_adxl_engine_name);
+    int checkAndConnect(const std::string &target_adxl_engine_name,
+                        bool *connection_created = nullptr);
 
     int disconnect(const std::string &target_adxl_engine_name,
                    int32_t timeout_in_millis, bool force = false);
@@ -142,6 +143,8 @@ class AscendDirectTransport : public Transport {
     int32_t base_port_ = 20000;
     std::unordered_set<SegmentID> need_update_metadata_segs_;
     bool use_short_connection_{false};
+    uint64_t transfer_timing_log_every_{0};
+    std::atomic<uint64_t> transfer_timing_count_{0};
 
     // add for async transfer
     std::thread query_thread_;
