@@ -74,7 +74,7 @@ class AscendDirectTransport : public Transport {
     int unregisterLocalMemoryBatch(
         const std::vector<void *> &addr_list) override;
 
-    int disconnectAllPeers() override;
+    int disconnectAllPeers();
 
    private:
     int allocateLocalSegmentID();
