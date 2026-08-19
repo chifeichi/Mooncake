@@ -98,6 +98,20 @@ TransferEnginePy::~TransferEnginePy() {
     large_buffer_list_.clear();
 }
 
+int TransferEnginePy::disconnectAllPeers() {
+    if (!engine_) {
+        LOG(ERROR) << "Transfer engine is not initialized";
+        return -1;
+    }
+    Transport *transport = engine_->getTransport("ascend");
+    if (transport == nullptr) {
+        LOG(ERROR) << "Ascend transport is not installed";
+        return -1;
+    }
+    pybind11::gil_scoped_release release;
+    return transport->disconnectAllPeers();
+}
+
 std::vector<std::string> buildDeviceFilter(const std::string &device_names) {
     std::stringstream ss(device_names);
     std::string item;
@@ -1017,6 +1031,8 @@ PYBIND11_MODULE(engine, m) {
                  &TransferEnginePy::batchRegisterMemory)
             .def("batch_unregister_memory",
                  &TransferEnginePy::batchUnregisterMemory)
+            .def("disconnect_all_peers",
+                 &TransferEnginePy::disconnectAllPeers)
             .def("get_local_topology", &TransferEnginePy::getLocalTopology,
                  py::arg("device_name") = nullptr)
             .def("get_first_buffer_address",

@@ -17,16 +17,16 @@
 #define ASCEND_DIRECT_TRANSPORT_H
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <condition_variable>
-#include <set>
 
 #include <acl/acl.h>
 #include "transfer_metadata.h"
@@ -73,6 +73,8 @@ class AscendDirectTransport : public Transport {
 
     int unregisterLocalMemoryBatch(
         const std::vector<void *> &addr_list) override;
+
+    int disconnectAllPeers() override;
 
    private:
     int allocateLocalSegmentID();
@@ -131,6 +133,10 @@ class AscendDirectTransport : public Transport {
     // Connection management for segment connections
     std::set<std::string> connected_segments_;
     std::mutex connection_mutex_;
+    std::mutex transfer_lifecycle_mutex_;
+    std::condition_variable transfer_lifecycle_cv_;
+    size_t active_sync_transfers_{0};
+    bool disconnecting_all_peers_{false};
 
     int32_t device_logic_id_{};
     aclrtContext rt_context_{nullptr};

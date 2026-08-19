@@ -45,6 +45,8 @@ class Transport {
     friend class MultiTransport;
 
    public:
+    virtual int disconnectAllPeers() { return 0; }
+
     using SegmentID = uint64_t;
     using SegmentHandle = SegmentID;
 
