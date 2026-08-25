@@ -18,7 +18,6 @@
 #include <glog/logging.h>
 
 #include <cassert>
-#include <cstdio>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -146,17 +145,6 @@ int AscendDirectTransport::install(std::string &local_server_name,
                 static_cast<bool>(use_short_connection.value());
             LOG(INFO) << "Set use enable short connection to:"
                       << use_short_connection_;
-        }
-    }
-    char *transfer_timing_log_every_str =
-        std::getenv("MOONCAKE_ASCEND_TRANSFER_TIMING_LOG_EVERY");
-    if (transfer_timing_log_every_str) {
-        std::optional<uint64_t> transfer_timing_log_every =
-            parseFromString<uint64_t>(transfer_timing_log_every_str);
-        if (transfer_timing_log_every.has_value()) {
-            transfer_timing_log_every_ = transfer_timing_log_every.value();
-            LOG(INFO) << "Set Ascend transfer timing log every to:"
-                      << transfer_timing_log_every_;
         }
     }
     transfer_timeout_in_nano_ = transfer_timeout_ * kMillisToNano;
@@ -842,16 +830,8 @@ void AscendDirectTransport::connectAndTransfer(
         transfer_lifecycle_cv_.notify_all();
     };
 
-    const auto total_start = std::chrono::steady_clock::now();
-    bool connection_created = false;
-    int64_t connect_us = 0;
     if (!auto_connect_) {
-        const auto connect_start = std::chrono::steady_clock::now();
-        int ret = checkAndConnect(target_adxl_engine_name,
-                                  &connection_created);
-        connect_us = std::chrono::duration_cast<std::chrono::microseconds>(
-                         std::chrono::steady_clock::now() - connect_start)
-                         .count();
+        int ret = checkAndConnect(target_adxl_engine_name);
         if (ret != 0) {
             for (auto &slice : slice_list) {
                 slice->markFailed();
@@ -860,7 +840,7 @@ void AscendDirectTransport::connectAndTransfer(
             return;
         }
     }
-    size_t total_bytes = 0;
+    auto start = std::chrono::steady_clock::now();
     std::vector<adxl::TransferOpDesc> op_descs;
     op_descs.reserve(slice_list.size());
     for (auto &slice : slice_list) {
@@ -869,7 +849,6 @@ void AscendDirectTransport::connectAndTransfer(
         op_desc.remote_addr =
             reinterpret_cast<uintptr_t>(slice->ascend_direct.dest_addr);
         op_desc.len = slice->length;
-        total_bytes += slice->length;
         op_descs.emplace_back(op_desc);
     }
     if (use_async_transfer_) {
@@ -878,52 +857,16 @@ void AscendDirectTransport::connectAndTransfer(
         finish_transfer();
         return;
     }
-    const auto transfer_start = std::chrono::steady_clock::now();
     auto status = adxl_->TransferSync(target_adxl_engine_name.c_str(),
                                       operation, op_descs, transfer_timeout_);
-    const auto transfer_end = std::chrono::steady_clock::now();
-    const auto transfer_us =
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            transfer_end - transfer_start)
-            .count();
     if (status == adxl::SUCCESS) {
         VLOG(1) << "Transfer to:" << target_adxl_engine_name << ", cost: "
-                << transfer_us
+                << std::chrono::duration_cast<std::chrono::microseconds>(
+                       std::chrono::steady_clock::now() - start)
+                       .count()
                 << " us";
-        int64_t disconnect_us = 0;
         if (use_short_connection_) {
-            const auto disconnect_start = std::chrono::steady_clock::now();
             disconnect(target_adxl_engine_name, connect_timeout_);
-            disconnect_us =
-                std::chrono::duration_cast<std::chrono::microseconds>(
-                    std::chrono::steady_clock::now() - disconnect_start)
-                    .count();
-        }
-        if (transfer_timing_log_every_ > 0) {
-            const uint64_t transfer_count =
-                transfer_timing_count_.fetch_add(1, std::memory_order_relaxed) +
-                1;
-            if (transfer_count % transfer_timing_log_every_ == 0) {
-                const auto total_us =
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now() - total_start)
-                        .count();
-                std::fprintf(
-                    stderr,
-                    "[MOONCAKE_ASCEND_TRANSFER_TIMING] target=%s count=%llu "
-                    "short_connection=%s connection_created=%s bytes=%zu "
-                    "slice_count=%zu connect_us=%lld transfer_us=%lld "
-                    "disconnect_us=%lld total_us=%lld\n",
-                    target_adxl_engine_name.c_str(),
-                    static_cast<unsigned long long>(transfer_count),
-                    use_short_connection_ ? "true" : "false",
-                    connection_created ? "true" : "false", total_bytes,
-                    slice_list.size(), static_cast<long long>(connect_us),
-                    static_cast<long long>(transfer_us),
-                    static_cast<long long>(disconnect_us),
-                    static_cast<long long>(total_us));
-                std::fflush(stderr);
-            }
         }
         for (auto &slice : slice_list) {
             slice->markSuccess();
@@ -1196,10 +1139,7 @@ void AscendDirectTransport::copyWithAsync(
 }
 
 int AscendDirectTransport::checkAndConnect(
-    const std::string &target_adxl_engine_name, bool *connection_created) {
-    if (connection_created != nullptr) {
-        *connection_created = false;
-    }
+    const std::string &target_adxl_engine_name) {
     std::lock_guard<std::mutex> lock(connection_mutex_);
     auto it = connected_segments_.find(target_adxl_engine_name);
     if (it != connected_segments_.end()) {
@@ -1220,9 +1160,6 @@ int AscendDirectTransport::checkAndConnect(
         return -1;
     }
     connected_segments_.emplace(target_adxl_engine_name);
-    if (connection_created != nullptr) {
-        *connection_created = true;
-    }
     auto count = std::chrono::duration_cast<std::chrono::microseconds>(
                      std::chrono::steady_clock::now() - start)
                      .count();
