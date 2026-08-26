@@ -81,6 +81,7 @@ class TransferExecutorBase {
     int registerMem(void* addr, size_t length, adxl::MemType mem_type,
                     bool use_buffer_pool, bool roce_mode, bool agent_mode);
     int deregisterMem(void* addr);
+    int disconnectAllPeers();
 
     const size_t getNumEngines() const { return adxl_engines_.size(); }
     const std::vector<aclrtContext>& getLocalEngineContexts() const {
@@ -94,7 +95,7 @@ class TransferExecutorBase {
     int initEngines();
     void cleanupConnections();
     void finalizeEngines();
-    void disconnectAllForEngine(size_t engine_idx);
+    int disconnectAllForEngine(size_t engine_idx);
     void recordConnectedSegment(size_t engine_idx, const std::string& remote);
     void forgetConnectedSegment(size_t engine_idx, const std::string& remote);
 

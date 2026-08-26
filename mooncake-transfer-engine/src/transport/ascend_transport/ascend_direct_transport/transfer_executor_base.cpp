@@ -351,31 +351,57 @@ int TransferExecutorBase::disconnect(size_t engine_idx,
     return 0;
 }
 
-void TransferExecutorBase::disconnectAllForEngine(size_t engine_idx) {
+int TransferExecutorBase::disconnectAllForEngine(size_t engine_idx) {
     if (engine_idx >= adxl_engines_.size() ||
         engine_idx >= local_engine_contexts_.size() ||
         adxl_engines_[engine_idx] == nullptr) {
-        return;
+        return -1;
     }
     std::lock_guard<std::mutex> lock(connection_mutex_);
     auto it = connected_segments_.find(engine_idx);
     if (it == connected_segments_.end()) {
-        return;
+        return 0;
     }
     (void)aclrtSetCurrentContext(local_engine_contexts_[engine_idx]);
-    for (const auto& connected_segment : it->second) {
+    int result = 0;
+    for (auto segment_it = it->second.begin();
+         segment_it != it->second.end();) {
         auto status = adxl_engines_[engine_idx]->Disconnect(
-            connected_segment.c_str(), params_.connect_timeout);
+            segment_it->c_str(), params_.connect_timeout);
         if (status != adxl::SUCCESS && status != adxl::NOT_CONNECTED) {
-            LOG(ERROR) << "Failed to disconnect AdxlEngine: "
-                       << connected_segment
+            LOG(ERROR) << "Failed to disconnect AdxlEngine: " << *segment_it
                        << ", errmsg: " << aclGetRecentErrMsg();
+            result = -1;
+            ++segment_it;
         } else {
-            LOG(INFO) << "Success to disconnect AdxlEngine:"
-                      << connected_segment;
+            LOG(INFO) << "Success to disconnect AdxlEngine:" << *segment_it;
+            segment_it = it->second.erase(segment_it);
         }
     }
-    connected_segments_.erase(it);
+    if (it->second.empty()) {
+        connected_segments_.erase(it);
+    }
+    return result;
+}
+
+int TransferExecutorBase::disconnectAllPeers() {
+    aclrtContext saved_ctx = nullptr;
+    if (aclrtGetCurrentContext(&saved_ctx) != ACL_ERROR_NONE) {
+        LOG(ERROR) << "aclrtGetCurrentContext failed, errmsg: "
+                   << aclGetRecentErrMsg();
+        return -1;
+    }
+    MAKE_GUARD(ctx_restore,
+               [saved_ctx]() { (void)aclrtSetCurrentContext(saved_ctx); });
+
+    int result = 0;
+    for (size_t engine_idx = 0; engine_idx < adxl_engines_.size();
+         ++engine_idx) {
+        if (disconnectAllForEngine(engine_idx) != 0) {
+            result = -1;
+        }
+    }
+    return result;
 }
 
 void TransferExecutorBase::cleanupConnections() {
@@ -528,7 +554,9 @@ int TransferExecutorBase::deregisterMem(void* addr) {
         engine_indices.insert(engine_idx);
     }
     for (size_t engine_idx : engine_indices) {
-        disconnectAllForEngine(engine_idx);
+        if (disconnectAllForEngine(engine_idx) != 0) {
+            return -1;
+        }
     }
 
     bool deregister_failed = false;

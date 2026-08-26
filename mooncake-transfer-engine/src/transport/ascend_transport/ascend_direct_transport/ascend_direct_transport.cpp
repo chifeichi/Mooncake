@@ -285,6 +285,14 @@ Status AscendDirectTransport::submitTransferTask(
     return Status::OK();
 }
 
+int AscendDirectTransport::disconnectAllPeers() {
+    if (!transfer_executor_) {
+        LOG(ERROR) << "Ascend transfer executor is not initialized";
+        return -1;
+    }
+    return transfer_executor_->disconnectAllPeers();
+}
+
 // actually not called, just use getTransferStatus in multi_transport
 Status AscendDirectTransport::getTransferStatus(BatchID batch_id,
                                                 size_t task_id,

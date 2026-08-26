@@ -56,6 +56,8 @@ class TransferEnginePy {
 
     ~TransferEnginePy();
 
+    int disconnectAllPeers();
+
     int initialize(const char *local_hostname, const char *metadata_server,
                    const char *protocol, const char *device_name);
 
